@@ -24,6 +24,8 @@ class ResumeState:
 
     epoch: int
     best_loss: float
+    best_qat_ap50: float
+    best_ternary_ap50: float
     metrics: dict[str, float]
     full_training_state: bool
 
@@ -75,14 +77,16 @@ def save_best_checkpoint(
     metrics: dict[str, float],
     detector_config: dict[str, Any],
     training_config: dict[str, Any],
+    selection_metric: str,
+    metric_value: float,
 ) -> None:
-    """Save lightweight trainable-QAT weights selected by lowest training loss."""
+    """Save lightweight trainable-QAT weights and selection metadata."""
     _atomic_save(
         {
             "format": BEST_CHECKPOINT_FORMAT,
             "epoch": epoch,
-            "selection_metric": "train_loss",
-            "metric_value": metrics["loss"],
+            "selection_metric": selection_metric,
+            "metric_value": metric_value,
             "state_dict": model.state_dict(),
             "model_config": model.init_config,
             "detector_config": detector_config,
@@ -101,15 +105,18 @@ def save_ternary_checkpoint(
     metrics: dict[str, float],
     detector_config: dict[str, Any],
     training_config: dict[str, Any],
+    selection_metric: str,
+    metric_value: float,
+    frozen_model: nn.Module | None = None,
 ) -> None:
-    """Save frozen int8 ternary weights and scales for the best QAT epoch."""
-    frozen = freeze_ternary_weights(model)
+    """Save frozen int8 ternary weights, scales, and selection metadata."""
+    frozen = frozen_model if frozen_model is not None else freeze_ternary_weights(model)
     _atomic_save(
         {
             "format": TERNARY_CHECKPOINT_FORMAT,
             "epoch": epoch,
-            "selection_metric": "train_loss",
-            "metric_value": metrics["loss"],
+            "selection_metric": selection_metric,
+            "metric_value": metric_value,
             "state_dict": frozen.state_dict(),
             "model_config": model.init_config,
             "detector_config": detector_config,
@@ -146,7 +153,14 @@ def restore_checkpoint(
         and "scheduler_state_dict" in payload
     )
     if not full_state:
-        return ResumeState(epoch=0, best_loss=float("inf"), metrics={}, full_training_state=False)
+        return ResumeState(
+            epoch=0,
+            best_loss=float("inf"),
+            best_qat_ap50=float("-inf"),
+            best_ternary_ap50=float("-inf"),
+            metrics={},
+            full_training_state=False,
+        )
 
     optimizer.load_state_dict(payload["optimizer_state_dict"])
     _optimizer_to_device(optimizer, device)
@@ -163,6 +177,8 @@ def restore_checkpoint(
     return ResumeState(
         epoch=int(payload["epoch"]),
         best_loss=float(payload.get("best_loss", float("inf"))),
+        best_qat_ap50=float(payload.get("best_qat_ap50", float("-inf"))),
+        best_ternary_ap50=float(payload.get("best_ternary_ap50", float("-inf"))),
         metrics={key: float(value) for key, value in payload.get("metrics", {}).items()},
         full_training_state=True,
     )
@@ -177,6 +193,8 @@ def save_training_checkpoint(
     epoch: int,
     metrics: dict[str, float],
     best_loss: float,
+    best_qat_ap50: float,
+    best_ternary_ap50: float,
     detector_config: dict[str, Any],
     training_config: dict[str, Any],
 ) -> None:
@@ -192,6 +210,8 @@ def save_training_checkpoint(
         "training_config": training_config,
         "metrics": metrics,
         "best_loss": best_loss,
+        "best_qat_ap50": best_qat_ap50,
+        "best_ternary_ap50": best_ternary_ap50,
         "python_rng_state": random.getstate(),
         "torch_rng_state": torch.get_rng_state(),
     }

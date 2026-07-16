@@ -141,22 +141,28 @@ def average_precision(
     if total_truths == 0:
         return 0.0
     candidates = [
-        (float(score), image_index, box)
+        (float(score), image_index, prediction_index)
         for image_index, prediction in enumerate(predictions)
-        for score, box in zip(prediction["scores"], prediction["boxes"], strict=True)
+        for prediction_index, score in enumerate(prediction["scores"])
     ]
     candidates.sort(key=lambda item: item[0], reverse=True)
     if not candidates:
         return 0.0
     matched = [torch.zeros(len(boxes), dtype=torch.bool) for boxes in ground_truths]
+    overlap_matrices = [
+        box_iou(prediction["boxes"].cpu(), truths.cpu())
+        if prediction["boxes"].numel() and truths.numel()
+        else torch.empty((len(prediction["boxes"]), len(truths)))
+        for prediction, truths in zip(predictions, ground_truths, strict=True)
+    ]
     true_positive = torch.zeros(len(candidates))
     false_positive = torch.zeros(len(candidates))
-    for index, (_, image_index, box) in enumerate(candidates):
+    for index, (_, image_index, prediction_index) in enumerate(candidates):
         truths = ground_truths[image_index].cpu()
         if truths.numel() == 0:
             false_positive[index] = 1
             continue
-        overlaps = box_iou(box[None].cpu(), truths).squeeze(0)
+        overlaps = overlap_matrices[image_index][prediction_index]
         best_overlap, best_index = overlaps.max(dim=0)
         if best_overlap >= iou_threshold and not matched[image_index][best_index]:
             true_positive[index] = 1
@@ -175,23 +181,43 @@ def average_precision(
 
 
 @torch.inference_mode()
-def evaluate(
+def evaluate_detector(
     model: nn.Module,
     loader: DataLoader,
+    criterion: nn.Module,
     anchors: torch.Tensor,
     device: torch.device,
     *,
+    label: str,
+    epoch: int,
+    total_epochs: int,
+    log_interval: int,
+    iou_threshold: float,
     variance: Sequence[float],
     score_threshold: float = 0.02,
     nms_iou: float = 0.4,
-) -> float:
+) -> dict[str, float]:
+    """Evaluate loss components and detection AP@0.5 over one loader."""
+    if log_interval <= 0:
+        raise ValueError("log_interval must be positive")
     model.eval()
     predictions: list[Detection] = []
     truths: list[torch.Tensor] = []
-    for images, targets in loader:
+    totals = {"loss": 0.0, "classification": 0.0, "box": 0.0, "landmark": 0.0}
+    seen = 0
+    batch_count = len(loader)
+    started = time.perf_counter()
+    for batch_index, (images, targets) in enumerate(loader, start=1):
+        images = images.to(device, non_blocking=True)
+        target_tensors = build_batch_targets(
+            anchors, targets, iou_threshold=iou_threshold, variance=variance
+        )
+        outputs = model(images)
+        losses = criterion(outputs, target_tensors)
+        loss = sum(losses)
         batch_predictions = detect_batch(
             anchors,
-            model(images.to(device, non_blocking=True)),
+            outputs,
             variance=variance,
             score_threshold=score_threshold,
             nms_iou=nms_iou,
@@ -205,4 +231,28 @@ def evaluate(
             for prediction in batch_predictions
         )
         truths.extend(target["boxes"] for target in targets)
-    return average_precision(predictions, truths)
+        batch_size = images.shape[0]
+        totals["loss"] += loss.item() * batch_size
+        for name, value in zip(("classification", "box", "landmark"), losses, strict=True):
+            totals[name] += value.item() * batch_size
+        seen += batch_size
+        if batch_index == 1 or batch_index % log_interval == 0 or batch_index == batch_count:
+            elapsed = time.perf_counter() - started
+            batches_per_second = batch_index / max(elapsed, 1e-12)
+            eta = (batch_count - batch_index) / max(batches_per_second, 1e-12)
+            print(
+                f"validation={label} epoch={epoch:03d}/{total_epochs:03d} "
+                f"batch={batch_index:04d}/{batch_count:04d} "
+                f"images={seen:04d}/{len(loader.dataset):04d} "
+                f"loss={totals['loss'] / max(seen, 1):.4f} "
+                f"speed={seen / max(elapsed, 1e-12):.1f}img/s "
+                f"eta={_format_duration(eta)}",
+                flush=True,
+            )
+    metrics = {name: value / max(seen, 1) for name, value in totals.items()}
+    print(f"validation={label} computing AP@0.5 from {len(predictions)} images", flush=True)
+    metrics["ap50"] = average_precision(predictions, truths, iou_threshold=0.5)
+    duration = time.perf_counter() - started
+    metrics["duration_seconds"] = duration
+    metrics["images_per_second"] = seen / max(duration, 1e-12)
+    return metrics

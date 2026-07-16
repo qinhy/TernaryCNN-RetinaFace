@@ -53,6 +53,8 @@ def test_training_checkpoint_restores_epoch_optimizer_and_scheduler(tmp_path: Pa
         epoch=1,
         metrics={"loss": 2.5},
         best_loss=2.5,
+        best_qat_ap50=0.42,
+        best_ternary_ap50=0.40,
         detector_config={"steps": (8, 16, 32)},
         training_config={"epochs": 5},
     )
@@ -74,6 +76,8 @@ def test_training_checkpoint_restores_epoch_optimizer_and_scheduler(tmp_path: Pa
     assert payload["format"] == TRAINING_CHECKPOINT_FORMAT
     assert state.epoch == 1
     assert state.best_loss == 2.5
+    assert state.best_qat_ap50 == 0.42
+    assert state.best_ternary_ap50 == 0.40
     assert state.full_training_state
     assert restored_scheduler.last_epoch == scheduler.last_epoch
     assert restored_optimizer.state_dict()["state"]
@@ -129,12 +133,14 @@ def test_best_checkpoint_is_lightweight_and_records_selection_metric(tmp_path: P
         metrics={"loss": 1.25},
         detector_config={"steps": (8, 16, 32)},
         training_config={"image_size": 320},
+        selection_metric="val_ap50",
+        metric_value=0.55,
     )
     payload = load_checkpoint(path, torch.device("cpu"))
     assert payload["format"] == BEST_CHECKPOINT_FORMAT
     assert payload["epoch"] == 3
-    assert payload["selection_metric"] == "train_loss"
-    assert payload["metric_value"] == 1.25
+    assert payload["selection_metric"] == "val_ap50"
+    assert payload["metric_value"] == 0.55
     assert "optimizer_state_dict" not in payload
 
 
@@ -155,6 +161,8 @@ def test_ternary_checkpoint_contains_frozen_int8_weights(tmp_path: Path) -> None
         metrics={"loss": 0.75},
         detector_config={"steps": (8, 16, 32)},
         training_config={"image_size": 320},
+        selection_metric="val_ap50",
+        metric_value=0.53,
     )
     payload = load_checkpoint(path, torch.device("cpu"))
     assert payload["format"] == TERNARY_CHECKPOINT_FORMAT
