@@ -10,7 +10,6 @@ readme = "README.md"
 requires-python = ">=3.10,<3.14"
 license = { file = "LICENSE" }
 dependencies = [
-    "pillow>=10.0",
     "ternarycnn @ git+https://github.com/qinhy/TernaryCNN.git",
     "torch>=2.2",
     "torchvision>=0.17",
@@ -22,12 +21,15 @@ dev = [
     "ruff>=0.12",
 ]
 
-[project.scripts]
-train-retinaface = "ternarycnn_retinaface.train:main"
-infer-retinaface = "ternarycnn_retinaface.infer:main"
+[[tool.uv.index]]
+name = "torch-cuda"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
 
 [tool.uv.sources]
-ternarycnn = { path = "../../TernaryCNN", editable = true }
+ternarycnn = { path = "../TernaryCNN", editable = true }
+torch = { index = "torch-cuda" }
+torchvision = { index = "torch-cuda" }
 
 [tool.uv.build-backend]
 module-name = "ternarycnn_retinaface"
