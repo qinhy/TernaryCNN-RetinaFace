@@ -856,6 +856,7 @@ name = "ternarycnn-retinaface"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pillow" },
     { name = "ternarycnn" },
     { name = "torch" },
     { name = "torchvision" },
@@ -869,6 +870,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pillow", specifier = ">=10.0" },
     { name = "ternarycnn", editable = "../TernaryCNN" },
     { name = "torch", specifier = ">=2.2", index = "https://download.pytorch.org/whl/cu126" },
     { name = "torchvision", specifier = ">=0.17", index = "https://download.pytorch.org/whl/cu126" },

@@ -75,6 +75,23 @@ class WiderFaceDataset(Dataset):
     def __len__(self) -> int:
         return len(self.records)
 
+    def preview_image_paths(self, count: int) -> list[Path]:
+        """Return a fixed deterministic set of original images for epoch previews."""
+        if count <= 0:
+            return []
+        if count >= len(self.records):
+            indices = range(len(self.records))
+        else:
+            indices = (
+                [
+                    round(index * (len(self.records) - 1) / (count - 1))
+                    for index in range(count)
+                ]
+                if count > 1
+                else [0]
+            )
+        return [self.image_root / self.records[index][0] for index in indices]
+
     def __getitem__(self, index: int) -> tuple[torch.Tensor, FaceTarget]:
         relative_path, annotations = self.records[index]
         image_path = self.image_root / relative_path
@@ -85,15 +102,22 @@ class WiderFaceDataset(Dataset):
         landmarks = []
         for values in annotations:
             x, y, box_width, box_height = values[:4]
-            invalid = len(values) > 17 and int(values[17]) == 1
-            if invalid or box_width <= 0 or box_height <= 0:
+            if box_width <= 0 or box_height <= 0:
                 continue
             boxes.append(
                 (x / width, y / height, (x + box_width) / width, (y + box_height) / height)
             )
-            if len(values) >= 14:
-                points = values[4:14]
-                if any(value < 0 for value in points):
+            if len(values) >= 19:
+                # RetinaFace WIDER labels store five (x, y, visibility) triplets.
+                points = [
+                    coordinate
+                    for landmark_index in range(5)
+                    for coordinate in values[
+                        4 + landmark_index * 3 : 6 + landmark_index * 3
+                    ]
+                ]
+                visibility = values[6:19:3]
+                if any(value < 0 for value in points) or any(value < 0 for value in visibility):
                     landmarks.append([-1.0] * 10)
                 else:
                     landmarks.append(

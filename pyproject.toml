@@ -10,10 +10,16 @@ readme = "README.md"
 requires-python = ">=3.10,<3.14"
 license = { file = "LICENSE" }
 dependencies = [
+    "pillow>=10.0",
     "ternarycnn @ git+https://github.com/qinhy/TernaryCNN.git",
     "torch>=2.2",
     "torchvision>=0.17",
 ]
+
+[project.scripts]
+train-retinaface = "ternarycnn_retinaface.train:main"
+infer-retinaface = "ternarycnn_retinaface.infer:main"
+retinaface-gui = "ternarycnn_retinaface.gui:main"
 
 [dependency-groups]
 dev = [

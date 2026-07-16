@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 
 import torch
@@ -57,13 +58,22 @@ def train_one_epoch(
     anchors: torch.Tensor,
     device: torch.device,
     *,
+    epoch: int,
+    total_epochs: int,
+    log_interval: int,
     iou_threshold: float,
     variance: Sequence[float],
 ) -> dict[str, float]:
     model.train()
+    if log_interval <= 0:
+        raise ValueError("log_interval must be positive")
     totals = {"loss": 0.0, "classification": 0.0, "box": 0.0, "landmark": 0.0}
     seen = 0
-    for images, targets in loader:
+    batch_count = len(loader)
+    epoch_started = time.perf_counter()
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    for batch_index, (images, targets) in enumerate(loader, start=1):
         images = images.to(device, non_blocking=True)
         target_tensors = build_batch_targets(
             anchors, targets, iou_threshold=iou_threshold, variance=variance
@@ -78,7 +88,47 @@ def train_one_epoch(
         for name, value in zip(("classification", "box", "landmark"), losses, strict=True):
             totals[name] += value.item() * batch_size
         seen += batch_size
-    return {name: value / max(seen, 1) for name, value in totals.items()}
+        should_log = (
+            batch_index == 1
+            or batch_index % log_interval == 0
+            or batch_index == batch_count
+        )
+        if should_log:
+            elapsed = time.perf_counter() - epoch_started
+            batches_per_second = batch_index / max(elapsed, 1e-12)
+            remaining_batches = batch_count - batch_index
+            epoch_eta = remaining_batches / max(batches_per_second, 1e-12)
+            averages = {name: value / max(seen, 1) for name, value in totals.items()}
+            memory = ""
+            if device.type == "cuda":
+                peak_gib = torch.cuda.max_memory_allocated(device) / 1024**3
+                memory = f" gpu_mem={peak_gib:.2f}GiB"
+            print(
+                f"epoch={epoch:03d}/{total_epochs:03d} "
+                f"batch={batch_index:04d}/{batch_count:04d} "
+                f"images={seen:05d}/{len(loader.dataset):05d} "
+                f"loss={averages['loss']:.4f} cls={averages['classification']:.4f} "
+                f"box={averages['box']:.4f} landmark={averages['landmark']:.4f} "
+                f"speed={seen / max(elapsed, 1e-12):.1f}img/s "
+                f"eta={_format_duration(epoch_eta)}{memory}",
+                flush=True,
+            )
+    duration = time.perf_counter() - epoch_started
+    metrics = {name: value / max(seen, 1) for name, value in totals.items()}
+    metrics["duration_seconds"] = duration
+    metrics["images_per_second"] = seen / max(duration, 1e-12)
+    return metrics
+
+
+def _format_duration(seconds: float) -> str:
+    seconds = max(0, round(seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours:d}h{minutes:02d}m{seconds:02d}s"
+    if minutes:
+        return f"{minutes:d}m{seconds:02d}s"
+    return f"{seconds:d}s"
 
 
 def average_precision(
