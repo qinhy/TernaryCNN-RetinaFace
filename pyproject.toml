@@ -1,0 +1,45 @@
+[build-system]
+requires = ["uv_build>=0.11.28,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "ternarycnn-retinaface"
+version = "0.1.0"
+description = "A 1.58-bit RetinaFace detector built with TernaryCNN."
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+license = { file = "LICENSE" }
+dependencies = [
+    "pillow>=10.0",
+    "ternarycnn @ git+https://github.com/qinhy/TernaryCNN.git",
+    "torch>=2.2",
+    "torchvision>=0.17",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "ruff>=0.12",
+]
+
+[project.scripts]
+train-retinaface = "ternarycnn_retinaface.train:main"
+infer-retinaface = "ternarycnn_retinaface.infer:main"
+
+[tool.uv.sources]
+ternarycnn = { path = "../../TernaryCNN", editable = true }
+
+[tool.uv.build-backend]
+module-name = "ternarycnn_retinaface"
+module-root = "src"
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-config --strict-markers"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
