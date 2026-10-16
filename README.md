@@ -306,7 +306,7 @@ assert box_deltas.shape[1] == anchors.shape[0]
 ```
 
 ## Training example
-![alt text](./assert/ChatGPTImage16_02_44-prediction.jpg)
+![alt text](./asset/ChatGPTImage16_02_44-prediction.jpg)
 
 Above prediction was made by ternary model(AP@0.5=0.3540) that trained of followig command:
 
