@@ -37,6 +37,7 @@ def _conv_block(
         "bias": bias,
         "bit": True,
         "scale_op": scale_op,
+        "dim": 0, # conv_qunt_dim
     }
     if activation is not None and activation is not False:
         common["act"] = activation
@@ -63,7 +64,7 @@ class BitResNetBackbone(nn.Module):
         small_stem: bool = False,
     ) -> None:
         super().__init__()
-        builders = {"r18": (ResNetModels.R18, 1), "r50": (ResNetModels.R50, 4)}
+        builders:dict[str,tuple[ResNetModels.BasicModel,int]] = {"r18": (ResNetModels.R18, 1), "r50": (ResNetModels.R50, 4)}
         if model_name not in builders:
             raise ValueError("backbone must be 'r18' or 'r50'")
         builder, expansion = builders[model_name]
@@ -73,6 +74,10 @@ class BitResNetBackbone(nn.Module):
             inplanes=64,
             small_stem=small_stem,
             scale_op=scale_op,
+
+            conv_qunt_dim=0,
+            linear_qunt_dim=0,
+            
         ).build()
         del body.head
         del body.head_pool
